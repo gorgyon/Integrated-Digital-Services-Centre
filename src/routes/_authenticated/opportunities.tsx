@@ -53,8 +53,8 @@ function OpportunitiesPage() {
   const saveOpportunity = useServerFn(setOpportunitySaved);
   const [saving, setSaving] = useState<string | null>(null);
 
-  function update(patch: Record<string, unknown>) {
-    const next = cleanMatchFilters({ ...filters, ...patch, page: patch["page"] ?? 1 });
+  function update(patch: Partial<Record<keyof MatchFilters, unknown>>) {
+    const next = cleanMatchFilters({ ...filters, ...patch, page: patch.page ?? 1 });
     void navigate({ to: "/opportunities", search: next });
   }
 

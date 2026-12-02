@@ -23,7 +23,7 @@ async function allActiveOpportunities(supabase: SupabaseClient<Database>) {
 
 export const getMatchedOpportunities = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: Record<string, unknown>) => cleanMatchFilters(input))
+  .inputValidator((input: object) => cleanMatchFilters(input))
   .handler(async ({ data: filters, context }) => {
     const { supabase, userId } = context;
     const { data: customer, error: customerError } = await supabase.from("customer_profiles").select("id").eq("user_id", userId).maybeSingle();
