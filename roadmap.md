@@ -1,3 +1,9 @@
+# C4 improvement — South African eligibility, location, search and requirements
+- [ ] Correct the distinction between opportunity location and confirmed eligibility for South African applicants; explain the existing unverified international matches.
+- [ ] Add a South Africa-only eligibility filter, data-derived country/region/city filters, universal search and source-verbatim requirements display.
+- [ ] Add direct links to verified official South African government vacancy pages without scraping or copying listings; keep unapproved feeds disabled.
+- [ ] Test eligibility decisions, location/search combinations, requirement transparency and saved-vacancy regressions; verify the signed-in experience and stop after this improvement.
+
 # C4 — vacancy matching only
 - [x] Match active opportunities against confirmed profile entries only; eligible / potential / not eligible with mandatory and preferred reasons; no universal matric assumption. 14 focused tests passed.
 - [x] Applicant page with category, location, closing-date, eligibility and saved filters; owner-only audited saves; original application links. Save/unsave verified signed in on phone and desktop.
