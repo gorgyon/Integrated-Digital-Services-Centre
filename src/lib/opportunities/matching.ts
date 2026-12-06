@@ -2,11 +2,15 @@
 
 export type MatchStatus = "eligible" | "potential" | "not_eligible";
 export type ClosingFilter = "all" | "7" | "30" | "90";
+export type SouthAfricaEligibilityStatus = "open" | "restricted" | "location_only" | "unverified";
 export interface MatchFilters {
   category: string;
   location: string;
+  country: string;
+  search: string;
   closing: ClosingFilter;
   status: MatchStatus | "all";
+  southAfricaOnly: boolean;
   savedOnly: boolean;
   page: number;
 }
@@ -21,7 +25,15 @@ export function cleanMatchFilters(input: object): MatchFilters {
   const closingValue = String(values["closing"] ?? "all");
   const closing: ClosingFilter = closingValue === "7" || closingValue === "30" || closingValue === "90" ? closingValue : "all";
   const page = Math.max(1, Math.min(10000, Math.floor(Number(values["page"])) || 1));
-  return { category, status, closing, page, location: clean(values["location"]).slice(0, 100), savedOnly: values["savedOnly"] === true || values["savedOnly"] === "true" };
+  const southAfricaOnly = values["southAfricaOnly"] !== false && values["southAfricaOnly"] !== "false";
+  return {
+    category, status, closing, page,
+    location: clean(values["location"]).slice(0, 100),
+    country: clean(values["country"]).slice(0, 100),
+    search: clean(values["search"]).slice(0, 120),
+    southAfricaOnly,
+    savedOnly: values["savedOnly"] === true || values["savedOnly"] === "true",
+  };
 }
 
 export interface CareerEntryLike {
@@ -34,8 +46,25 @@ export interface OpportunityLike {
   description: string | null;
   eligibility_criteria: string | null;
   application_requirements: string | null;
+  location?: string | null;
+  provider_name?: string | null;
+  attribution_name?: string | null;
+  category?: string | null;
+  source_url?: string | null;
+  application_url?: string | null;
+  salary_text?: string | null;
+  employment_type?: string | null;
+  opens_at?: string | null;
+  closes_at?: string | null;
+  remote?: boolean | null;
+  opportunity_scope?: string | null;
   location_restrictions: string[] | null;
   south_africa_eligibility: string;
+}
+
+export interface LocationFacets {
+  countries: string[];
+  areas: Record<string, string[]>;
 }
 
 export interface RequirementResult {
@@ -74,6 +103,107 @@ interface Profile {
 const clean = (value: unknown) => typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
 const normal = (value: unknown) => clean(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const unique = <T,>(items: T[]) => [...new Set(items)];
+
+const SOUTH_AFRICA_PROVINCES = [
+  "Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo",
+  "Mpumalanga", "North West", "Northern Cape", "Western Cape",
+];
+const isGreenLevel = (opportunity: OpportunityLike) => /green\s*level/i.test(opportunity.attribution_name || "");
+const isSouthAfricaLabel = (value: string) => /^(?:south africa|south african|za)$/i.test(value.trim());
+const splitLocationTerms = (value: string) => value.split(/\s*(?:,|;|\||\/)\s*|\s+[–—-]\s+/)
+  .map((item) => clean(item.replace(/\bonly\b/gi, ""))).filter(Boolean);
+const isNonPlaceLabel = (value: string) => /^(?:remote|hybrid|on[ -]?site|worldwide|anywhere|various|not stated|flexible)$/i.test(value.trim());
+
+function exactPlaceMatch(haystack: string, needle: string) {
+  const source = ` ${normal(haystack)} `;
+  const target = ` ${normal(needle)} `;
+  return source.includes(target) && target.trim().length > 0;
+}
+
+function locationCountryLabels(opportunity: OpportunityLike) {
+  const labels = (opportunity.location_restrictions || []).flatMap(splitLocationTerms).filter((value) => !isNonPlaceLabel(value));
+  if (opportunity.south_africa_eligibility === "in_south_africa") labels.push("South Africa");
+  if (exactPlaceMatch(opportunity.location || "", "South Africa")) labels.push("South Africa");
+  return unique(labels.map((label) => isSouthAfricaLabel(label) ? "South Africa" : label));
+}
+
+/** Build selectable locations only from source-provided locations and restriction fields. */
+export function buildLocationFacets(opportunities: OpportunityLike[]): LocationFacets {
+  const countries = new Set<string>(["South Africa"]);
+  opportunities.forEach((opportunity) => locationCountryLabels(opportunity).forEach((country) => countries.add(country)));
+  const countryList = [...countries].sort((a, b) => a === "South Africa" ? -1 : b === "South Africa" ? 1 : a.localeCompare(b));
+  const areas: Record<string, string[]> = {};
+
+  countryList.forEach((country) => {
+    const values = new Map<string, string>();
+    if (country === "South Africa") SOUTH_AFRICA_PROVINCES.forEach((province) => values.set(normal(province), province));
+    opportunities.forEach((opportunity) => {
+      const sourceCountries = locationCountryLabels(opportunity);
+      const appearsInLocation = exactPlaceMatch(opportunity.location || "", country);
+      const isSouthAfricanLocation = country === "South Africa" && opportunity.south_africa_eligibility === "in_south_africa";
+      if (!sourceCountries.some((value) => normal(value) === normal(country)) && !appearsInLocation && !isSouthAfricanLocation) return;
+      splitLocationTerms(opportunity.location || "").forEach((term) => {
+        if (isNonPlaceLabel(term) || isSouthAfricaLabel(term) || sourceCountries.some((value) => normal(value) === normal(term))) return;
+        if (/^remote\b/i.test(term)) return;
+        values.set(normal(term), term);
+      });
+    });
+    areas[country] = [...values.values()].sort((a, b) => {
+      if (country === "South Africa") {
+        const ai = SOUTH_AFRICA_PROVINCES.findIndex((province) => normal(province) === normal(a));
+        const bi = SOUTH_AFRICA_PROVINCES.findIndex((province) => normal(province) === normal(b));
+        if (ai !== -1 || bi !== -1) return ai === -1 ? 1 : bi === -1 ? -1 : ai - bi;
+      }
+      return a.localeCompare(b);
+    });
+  });
+
+  return { countries: countryList, areas };
+}
+
+/** Eligibility for South African results is source-based; job/employer location alone is insufficient. */
+export function assessSouthAfricaEligibility(opportunity: OpportunityLike): SouthAfricaEligibilityStatus {
+  const sourceText = [opportunity.eligibility_criteria, opportunity.application_requirements, opportunity.description].filter(Boolean).join(" ");
+  const excludesSouthAfrica = /(?:south afric(?:a|an|ans?)).{0,100}(?:not eligible|ineligible|cannot apply|may not apply|not accepted|not considered|excluded|not available)|(?:excluding|except|not for)\s+(?:applicants? from\s+)?south africa\b/i.test(sourceText);
+  if (excludesSouthAfrica) return "restricted";
+  const confirmsSouthAfrica = /(?:south africa|south african(?:s)?).{0,80}(?:eligible|accepted|allowed|may apply|can apply|welcome|open to|available to)|(?:eligible|accepted|allowed|welcome|open to|available to|may apply|can apply).{0,80}(?:south africa|south african(?:s)?)/i.test(sourceText);
+  const confirmsWorldwide = /\b(?:worldwide|anywhere in the world|all countries|any country|all nationalities|any nationality|from any country)\b/i.test(sourceText);
+  if (confirmsSouthAfrica || confirmsWorldwide) return "open";
+
+  const greenLevelLocation = isGreenLevel(opportunity);
+  const restrictedCountries = opportunity.location_restrictions || [];
+  if (!greenLevelLocation && opportunity.south_africa_eligibility === "open_to_south_africa") return "open";
+  if (!greenLevelLocation && restrictedCountries.some((country) => isSouthAfricaLabel(country))) return "open";
+  if (opportunity.south_africa_eligibility === "in_south_africa") return "location_only";
+  if (!greenLevelLocation && (restrictedCountries.length > 0 || opportunity.south_africa_eligibility === "restricted_elsewhere")) return "restricted";
+  return "unverified";
+}
+
+export function matchesLocationFilters(opportunity: OpportunityLike, country: string, area: string) {
+  if (country) {
+    const sourceCountries = locationCountryLabels(opportunity);
+    const found = sourceCountries.some((value) => normal(value) === normal(country))
+      || exactPlaceMatch(opportunity.location || "", country)
+      || (normal(country) === "south africa" && opportunity.south_africa_eligibility === "in_south_africa");
+    if (!found) return false;
+  }
+  return !area || exactPlaceMatch(opportunity.location || "", area);
+}
+
+/** Every search term must appear somewhere in the collected source record. */
+export function matchesOpportunitySearch(opportunity: OpportunityLike, query: string) {
+  const terms = normal(query).split(" ").filter(Boolean);
+  if (!terms.length) return true;
+  const sourceText = normal([
+    opportunity.title, opportunity.provider_name, opportunity.description, opportunity.category,
+    opportunity.location, opportunity.location_restrictions?.join(" "), opportunity.eligibility_criteria,
+    opportunity.application_requirements, opportunity.attribution_name, opportunity.source_url,
+    opportunity.application_url, opportunity.salary_text, opportunity.employment_type,
+    opportunity.opens_at, opportunity.closes_at, opportunity.remote ? "remote" : "",
+    opportunity.opportunity_scope,
+  ].filter(Boolean).join(" "));
+  return terms.every((term) => sourceText.includes(term));
+}
 
 function asData(value: unknown): Data {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -144,7 +274,7 @@ function extractRequirements(opportunity: OpportunityLike): Requirement[] {
   const description = opportunity.description || "";
   requirements.push(...sectionRequirements(description));
   for (const candidate of splitCandidates(description)) {
-    if (/\b(?:must|required|mandatory|essential|minimum of|applicants? should have)\b/i.test(candidate)) {
+    if (/\b(?:must|required|mandatory|essential|minimum of|applicants? should have|citizenship|citizen|resident|residency|work authori[sz]ation|right to work|visa)\b/i.test(candidate)) {
       requirements.push({ text: candidate, preferred: PREFERRED_HEADING.test(candidate) });
     }
   }
@@ -162,9 +292,10 @@ function extractRequirements(opportunity: OpportunityLike): Requirement[] {
 const SA = /\b(?:south africa|polokwane|limpopo|gauteng|johannesburg|pretoria|sandton|cape town|durban|kwazulu natal|mpumalanga|bloemfontein|port elizabeth|gqeberha|east london|north west|free state|northern cape|western cape|eastern cape)\b/i;
 
 function locationRequirement(opportunity: OpportunityLike): Requirement | null {
-  const restrictions = opportunity.location_restrictions || [];
+  // Green Level exposes the job's country, not a confirmed applicant-eligibility restriction.
+  const restrictions = isGreenLevel(opportunity) ? [] : opportunity.location_restrictions || [];
   if (restrictions.length) return { text: `Location eligibility: ${restrictions.join(", ")}`, preferred: false };
-  if (opportunity.south_africa_eligibility === "restricted_elsewhere") {
+  if (!isGreenLevel(opportunity) && opportunity.south_africa_eligibility === "restricted_elsewhere") {
     return { text: "The source states a location restriction outside South Africa", preferred: false };
   }
   return null;
@@ -327,8 +458,24 @@ function evaluateGeneric(text: string, profile: Profile): RequirementResult {
   return { text, met: null, matched: [], reason: "The source wording cannot be confirmed automatically from your profile. Review it before applying." };
 }
 
+function evaluateCountryEligibility(text: string): RequirementResult {
+  const explicitlyExcluded = /(?:south afric(?:a|an|ans?)).{0,100}(?:not eligible|ineligible|cannot apply|may not apply|not accepted|not considered|excluded|not available)|(?:excluding|except|not for)\s+(?:applicants? from\s+)?south africa\b/i.test(text);
+  if (explicitlyExcluded) {
+    return { text, met: false, matched: [], reason: "The advert explicitly excludes South African applicants." };
+  }
+  return {
+    text,
+    met: null,
+    matched: [],
+    reason: "Your profile does not confirm the nationality, residency or work authorisation stated by the source.",
+  };
+}
+
 function evaluate(requirement: Requirement, opportunity: OpportunityLike, profile: Profile, now: Date): RequirementResult {
   const text = requirement.text;
+  if (/\b(?:citizenship|citizen|resident|residency|nationality|work authori[sz]ation|right to work|visa)\b/i.test(text)) {
+    return evaluateCountryEligibility(text);
+  }
   if (text.startsWith("Location eligibility:") || text.startsWith("The source states a location restriction")) {
     return evaluateLocation(text, profile, opportunity.location_restrictions || []);
   }

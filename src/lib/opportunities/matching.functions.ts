@@ -2,18 +2,27 @@ import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
-import { cleanMatchFilters, confirmedProfile, matchOpportunity, type MatchStatus } from "./matching";
+import {
+  assessSouthAfricaEligibility,
+  buildLocationFacets,
+  cleanMatchFilters,
+  confirmedProfile,
+  matchOpportunity,
+  matchesLocationFilters,
+  matchesOpportunitySearch,
+  type MatchStatus,
+} from "./matching";
 
 const PAGE_SIZE = 24;
 type OpportunityPage = Pick<Database["public"]["Tables"]["opportunities"]["Row"],
-  "id" | "title" | "description" | "category" | "provider_name" | "eligibility_criteria" | "location" | "application_requirements" | "closes_at" | "source_url" | "application_url" | "attribution_name" | "location_restrictions" | "south_africa_eligibility">;
+  "id" | "title" | "description" | "category" | "provider_name" | "eligibility_criteria" | "location" | "application_requirements" | "opens_at" | "closes_at" | "source_url" | "application_url" | "attribution_name" | "location_restrictions" | "south_africa_eligibility" | "salary_text" | "employment_type" | "remote" | "opportunity_scope">;
 
 async function allActiveOpportunities(supabase: SupabaseClient<Database>) {
   // The authenticated client applies the active-opportunity RLS policy on every page.
   const rows: OpportunityPage[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("opportunities").select(
-      "id,title,description,category,provider_name,eligibility_criteria,location,application_requirements,closes_at,source_url,application_url,attribution_name,location_restrictions,south_africa_eligibility",
+      "id,title,description,category,provider_name,eligibility_criteria,location,application_requirements,opens_at,closes_at,source_url,application_url,attribution_name,location_restrictions,south_africa_eligibility,salary_text,employment_type,remote,opportunity_scope",
     ).order("closes_at", { ascending: true, nullsFirst: false }).order("id").range(from, from + 999);
     if (error) throw new Error("Could not load opportunities");
     rows.push(...(data ?? []));
@@ -43,15 +52,21 @@ export const getMatchedOpportunities = createServerFn({ method: "GET" })
     const counts: Record<MatchStatus, number> = { eligible: 0, potential: 0, not_eligible: 0 };
 
     const matched = opportunities.map((opportunity) => ({ opportunity, match: matchOpportunity(opportunity, profile, now) }));
-    matched.forEach(({ match }) => { counts[match.status]++; });
-    const filtered = matched.filter(({ opportunity, match }) => {
+    const locationFacets = buildLocationFacets(opportunities);
+    const scoped = matched.filter(({ opportunity }) => {
       if (filters.category !== "all" && opportunity.category !== filters.category) return false;
-      if (filters.location && !`${opportunity.location || ""} ${(opportunity.location_restrictions || []).join(" ")}`.toLowerCase().includes(filters.location.toLowerCase())) return false;
+      if (!matchesLocationFilters(opportunity, filters.country, filters.location)) return false;
+      if (!matchesOpportunitySearch(opportunity, filters.search)) return false;
       if (closingLimit && (!opportunity.closes_at || opportunity.closes_at < today || opportunity.closes_at > closingLimit)) return false;
-      if (filters.status !== "all" && match.status !== filters.status) return false;
       if (filters.savedOnly && !saved.has(opportunity.id)) return false;
+      if (filters.southAfricaOnly && assessSouthAfricaEligibility(opportunity) !== "open") return false;
       return true;
-    }).sort((a, b) => statusRank[a.match.status] - statusRank[b.match.status]
+    });
+    scoped.forEach(({ match }) => { counts[match.status]++; });
+    const eligibilityRank = { open: 0, location_only: 1, unverified: 2, restricted: 3 } as const;
+    const filtered = scoped.filter(({ match }) => filters.status === "all" || match.status === filters.status)
+      .sort((a, b) => eligibilityRank[assessSouthAfricaEligibility(a.opportunity)] - eligibilityRank[assessSouthAfricaEligibility(b.opportunity)]
+      || statusRank[a.match.status] - statusRank[b.match.status]
       || (a.opportunity.closes_at || "9999-12-31").localeCompare(b.opportunity.closes_at || "9999-12-31")
       || a.opportunity.title.localeCompare(b.opportunity.title));
     const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -63,15 +78,18 @@ export const getMatchedOpportunities = createServerFn({ method: "GET" })
       category: opportunity.category,
       location: opportunity.location,
       closesAt: opportunity.closes_at,
-      description: opportunity.description?.slice(0, 500) || null,
+      description: opportunity.description || null,
+      eligibilityCriteria: opportunity.eligibility_criteria,
+      applicationRequirements: opportunity.application_requirements,
       sourceUrl: opportunity.source_url,
       applicationUrl: opportunity.application_url,
       sourceName: opportunity.attribution_name || "Original source",
+      southAfricanEligibility: assessSouthAfricaEligibility(opportunity),
       saved: saved.has(opportunity.id),
       match,
     }));
     return {
-      items, counts, page, pageCount, totalFiltered: filtered.length, totalActive: opportunities.length,
+      items, counts, locationFacets, page, pageCount, totalFiltered: filtered.length, totalActive: opportunities.length,
       savedTotal: saved.size, confirmedEntries: profile.all.length,
     };
   });

@@ -134,11 +134,10 @@ export const himalayasAdapter: SourceAdapter = {
   },
 };
 
-/** Green Level: green-economy specialist jobs; location stated by country, "remote" only when the source says so. */
+/** Green Level: country identifies the work location, not the applicant's citizenship or eligibility. */
 export function greenLevelEligibility(country: string | null, remote: boolean): SouthAfricaEligibility {
   if (country && isSA(country)) return "in_south_africa";
-  if (!country || /^remote$/i.test(country)) return "not_stated";
-  return remote ? "not_stated" : "restricted_elsewhere";
+  return "not_stated";
 }
 
 export function mapGreenLevelJob(j: Record<string, unknown>): RawItem {

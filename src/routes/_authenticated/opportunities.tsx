@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bookmark, BookmarkCheck, Building2, CalendarDays, Check, CircleAlert, CircleX, ExternalLink, MapPin } from "lucide-react";
+import { Bookmark, BookmarkCheck, Building2, CalendarDays, Check, CircleAlert, CircleX, ExternalLink, MapPin, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { getMatchedOpportunities, setOpportunitySaved } from "@/lib/opportunities/matching.functions";
@@ -42,6 +42,12 @@ const STATUS: Record<MatchStatus, { label: string; variant: "default" | "seconda
   eligible: { label: "Eligible", variant: "default" },
   potential: { label: "Potential match", variant: "secondary" },
   not_eligible: { label: "Not eligible", variant: "destructive" },
+};
+const SA_ELIGIBILITY = {
+  open: { label: "South Africans may apply", variant: "default" as const },
+  restricted: { label: "Source restricts eligibility outside South Africa", variant: "destructive" as const },
+  location_only: { label: "Located in South Africa; eligibility not stated", variant: "outline" as const },
+  unverified: { label: "South African eligibility unverified", variant: "secondary" as const },
 };
 const CATEGORIES = ["job", "bursary", "scholarship", "internship", "learnership", "apprenticeship", "grant", "other"];
 
@@ -85,6 +91,11 @@ function OpportunitiesPage() {
       </p>
     </section>
 
+    <form key={filters.search} className="flex gap-2" role="search" onSubmit={(event) => { event.preventDefault(); update({ search: String(new FormData(event.currentTarget).get("search") ?? "") }); }}>
+      <div className="relative min-w-0 flex-1"><Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input id="search" name="search" type="search" defaultValue={filters.search} placeholder="Search roles, organisations, skills, locations…" aria-label="Search all opportunity information" className="pl-9" /></div>
+      <Button type="submit" aria-label="Search opportunities"><Search aria-hidden="true" className="size-4" /><span className="hidden sm:inline">Search</span></Button>
+    </form>
+
     {data.confirmedEntries === 0 ? <Card className="border-primary/40 bg-primary/5">
       <CardHeader><CardTitle className="text-lg">Start with your confirmed profile</CardTitle>
         <CardDescription>Your results are potential matches until you add and confirm career details. Unconfirmed drafts are never used.</CardDescription></CardHeader>
@@ -101,18 +112,24 @@ function OpportunitiesPage() {
     <Card>
       <CardHeader className="pb-4"><CardTitle className="text-lg">Filter opportunities</CardTitle><CardDescription>{data.totalActive} current opportunities; expired and removed listings are hidden.</CardDescription></CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <form className="space-y-2 sm:col-span-2 lg:col-span-1" onSubmit={(event) => { event.preventDefault(); update({ location: String(new FormData(event.currentTarget).get("location") ?? "") }); }}>
-          <Label htmlFor="location">Location</Label><div className="flex gap-2"><Input id="location" name="location" defaultValue={filters.location} placeholder="e.g. Remote or Limpopo" /><Button type="submit" variant="outline">Go</Button></div>
-        </form>
+        <div className="space-y-2"><Label htmlFor="country">Country</Label><select id="country" className={SELECT_CLASS} value={filters.country} onChange={(event) => update({ country: event.target.value, location: "" })}>
+          <option value="">All locations</option>{data.locationFacets.countries.map((country) => <option key={country} value={country}>{country}</option>)}
+        </select></div>
+        <div className="space-y-2"><Label htmlFor="location">Province, region or city</Label><select id="location" className={SELECT_CLASS} value={filters.location} disabled={!filters.country} onChange={(event) => update({ location: event.target.value })}>
+          <option value="">{filters.country ? `All locations in ${filters.country}` : "Select a country first"}</option>{(data.locationFacets.areas[filters.country] ?? []).map((area) => <option key={area} value={area}>{area}</option>)}
+        </select></div>
         <div className="space-y-2"><Label htmlFor="category">Category</Label><select id="category" className={SELECT_CLASS} value={filters.category} onChange={(event) => update({ category: event.target.value })}>
           <option value="all">All categories</option>{CATEGORIES.map((category) => <option key={category} value={category}>{category[0]!.toUpperCase() + category.slice(1)}</option>)}
         </select></div>
         <div className="space-y-2"><Label htmlFor="closing">Closing date</Label><select id="closing" className={SELECT_CLASS} value={filters.closing} onChange={(event) => update({ closing: event.target.value })}>
           <option value="all">Any closing date</option><option value="7">Next 7 days</option><option value="30">Next 30 days</option><option value="90">Next 90 days</option>
         </select></div>
-        <div className="space-y-2"><Label htmlFor="status">Eligibility</Label><select id="status" className={SELECT_CLASS} value={filters.status} onChange={(event) => update({ status: event.target.value })}>
+        <div className="space-y-2"><Label htmlFor="status">Profile match</Label><select id="status" className={SELECT_CLASS} value={filters.status} onChange={(event) => update({ status: event.target.value })}>
           <option value="all">All match results</option><option value="eligible">Eligible</option><option value="potential">Potential match</option><option value="not_eligible">Not eligible</option>
         </select></div>
+        <div className="space-y-2"><Label htmlFor="southAfricaOnly">South African eligibility</Label><select id="southAfricaOnly" className={SELECT_CLASS} value={filters.southAfricaOnly ? "verified" : "all"} onChange={(event) => update({ southAfricaOnly: event.target.value === "verified" })}>
+          <option value="verified">Only verified for South Africans</option><option value="all">All opportunities</option>
+        </select><p className="text-xs leading-5 text-muted-foreground">Job or employer location alone does not confirm eligibility.</p></div>
         <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
           <Button type="button" variant={filters.savedOnly ? "default" : "outline"} aria-pressed={filters.savedOnly} onClick={() => update({ savedOnly: !filters.savedOnly })}><Bookmark className="size-4" />Saved ({data.savedTotal})</Button>
           <Button type="button" variant="ghost" onClick={() => update(cleanMatchFilters({}))}>Clear filters</Button>
@@ -120,18 +137,28 @@ function OpportunitiesPage() {
       </CardContent>
     </Card>
 
+    <section className="border-y py-4" aria-labelledby="official-sources-title">
+      <h2 id="official-sources-title" className="text-sm font-semibold">Official South African government vacancy pages</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Browse directly at the source; these pages are not copied into collected listings.</p>
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+        <a className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline" href="https://www.gov.za/about-government/government-jobs" target="_blank" rel="noopener noreferrer">Government jobs<ExternalLink className="size-4" /></a>
+        <a className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline" href="https://www.gov.za/government-jobs-week" target="_blank" rel="noopener noreferrer">Weekly vacancy circular<ExternalLink className="size-4" /></a>
+      </div>
+    </section>
+
     <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground"><p>{data.totalFiltered} {data.totalFiltered === 1 ? "opportunity" : "opportunities"} found</p><p>Page {data.page} of {data.pageCount}</p></div>
 
-    {data.items.length === 0 ? <Card><CardContent className="py-10 text-center"><p className="font-medium">No opportunities match these filters</p><p className="mt-2 text-sm text-muted-foreground">Try a wider closing date, another category or all match results.</p><Button variant="outline" className="mt-4" onClick={() => update(cleanMatchFilters({}))}>Clear filters</Button></CardContent></Card> : null}
+    {data.items.length === 0 ? <Card><CardContent className="py-10 text-center"><p className="font-medium">{filters.southAfricaOnly ? "No current listings confirm eligibility for South African applicants" : "No opportunities match these filters"}</p><p className="mt-2 text-sm text-muted-foreground">{filters.southAfricaOnly ? "International listings with unclear country, nationality or work-authorisation rules are hidden here. Use the official government links above or broaden the eligibility filter." : "Try a wider closing date, another location or all match results."}</p><Button variant="outline" className="mt-4" onClick={() => filters.southAfricaOnly ? update({ southAfricaOnly: false }) : update(cleanMatchFilters({}))}>{filters.southAfricaOnly ? "Show all opportunities" : "Clear filters"}</Button></CardContent></Card> : null}
 
     <section className="space-y-5" aria-label="Matched opportunity results">
       {data.items.map((opportunity) => {
         const status = STATUS[opportunity.match.status];
         const applyUrl = opportunity.applicationUrl || opportunity.sourceUrl;
+        const saEligibility = SA_ELIGIBILITY[opportunity.southAfricanEligibility];
         return <Card key={opportunity.id} className="overflow-hidden">
           <CardHeader className="gap-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap gap-2"><Badge variant={status.variant}>{status.label}</Badge>{opportunity.category ? <Badge variant="outline" className="capitalize">{opportunity.category}</Badge> : null}</div>
+              <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap gap-2"><Badge variant={status.variant}>{status.label}</Badge><Badge variant={saEligibility.variant}>{saEligibility.label}</Badge>{opportunity.category ? <Badge variant="outline" className="capitalize">{opportunity.category}</Badge> : null}</div>
                 <CardTitle className="text-xl leading-7">{opportunity.title}</CardTitle>
                 <CardDescription className="mt-1 text-sm">{opportunity.providerName || "Organisation not stated by source"}</CardDescription></div>
               <Button type="button" variant={opportunity.saved ? "default" : "outline"} size="sm" disabled={saving === opportunity.id} onClick={() => void toggleSaved(opportunity.id, opportunity.saved)}>
@@ -145,12 +172,15 @@ function OpportunitiesPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm font-medium leading-6">{opportunity.match.explanation}</p>
-            {opportunity.description ? <p className="break-words text-sm leading-6 text-muted-foreground">{opportunity.description}{opportunity.description.length === 500 ? "…" : ""}</p> : null}
+            {opportunity.description ? <p className="break-words text-sm leading-6 text-muted-foreground">{opportunity.description.slice(0, 500)}{opportunity.description.length > 500 ? "…" : ""}</p> : null}
             <details className="rounded-lg border bg-muted/30 p-4">
-              <summary className="cursor-pointer text-sm font-medium">Requirements and match explanation</summary>
+              <summary className="cursor-pointer text-sm font-medium">Requirements and source wording</summary>
               <div className="mt-4 space-y-4">
-                {opportunity.match.mandatory.length ? <RequirementList title="Mandatory requirements" items={opportunity.match.mandatory} /> : <p className="text-sm text-muted-foreground">No clear mandatory requirements were identified in the source text.</p>}
-                {opportunity.match.preferred.length ? <RequirementList title="Preferred requirements — not used to reject" items={opportunity.match.preferred} /> : null}
+                {opportunity.match.mandatory.length ? <RequirementList title="Mandatory requirements identified" items={opportunity.match.mandatory} /> : <p className="text-sm text-muted-foreground">Mandatory requirements: Not stated in the advert text available to IDSC.</p>}
+                {opportunity.match.preferred.length ? <RequirementList title="Preferred or advantageous requirements — not used to reject" items={opportunity.match.preferred} /> : <p className="text-sm text-muted-foreground">Preferred requirements: Not stated in the advert text available to IDSC.</p>}
+                <SourceTextBlock title="Eligibility criteria as supplied by the source" text={opportunity.eligibilityCriteria} />
+                <SourceTextBlock title="Application requirements and documents as supplied by the source" text={opportunity.applicationRequirements} />
+                <SourceTextBlock title="Full description as supplied by the source" text={opportunity.description} />
                 {opportunity.match.matched.length ? <div><h3 className="text-sm font-semibold">Matched qualifications, skills and experience</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{opportunity.match.matched.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
               </div>
             </details>
@@ -176,6 +206,10 @@ function RequirementList({ title, items }: { title: string; items: RequirementRe
     {item.met === true ? <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-label="Met" /> : item.met === false ? <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Not met" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Not confirmed" />}
     <div className="min-w-0"><p className="break-words">{item.text}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.reason}</p></div>
   </li>)}</ul></div>;
+}
+
+function SourceTextBlock({ title, text }: { title: string; text: string | null }) {
+  return <div><h3 className="text-sm font-semibold">{title}</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{text || "Not stated in the advert."}</p></div>;
 }
 
 function formatClosing(date: string | null) {

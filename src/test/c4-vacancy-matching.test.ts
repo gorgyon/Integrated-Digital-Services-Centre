@@ -2,7 +2,17 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { confirmedProfile, matchOpportunity, type CareerEntryLike, type OpportunityLike } from "@/lib/opportunities/matching";
+import {
+  assessSouthAfricaEligibility,
+  buildLocationFacets,
+  cleanMatchFilters,
+  confirmedProfile,
+  matchOpportunity,
+  matchesLocationFilters,
+  matchesOpportunitySearch,
+  type CareerEntryLike,
+  type OpportunityLike,
+} from "@/lib/opportunities/matching";
 
 const entry = (kind: string, data: Record<string, string> | null, draft?: Record<string, string>): CareerEntryLike => ({
   kind, confirmed_data: data, ...(draft ? { draft_data: draft } : {}),
@@ -96,6 +106,63 @@ describe("C4 transparent vacancy matching", () => {
     const profile = confirmedProfile([entry("personal", { full_name: "Applicant", location: "Polokwane, Limpopo" })]);
     const result = matchOpportunity(opportunity({ location_restrictions: ["Germany"], south_africa_eligibility: "restricted_elsewhere" }), profile, now);
     expect(result.status).toBe("not_eligible");
+  });
+
+  it("keeps Green Level work location separate from South African applicant eligibility", () => {
+    const listing = opportunity({
+      attribution_name: "Green Level",
+      location: "Berlin, Germany",
+      location_restrictions: ["Germany"],
+      south_africa_eligibility: "restricted_elsewhere",
+    });
+    expect(assessSouthAfricaEligibility(listing)).toBe("unverified");
+    expect(matchOpportunity(listing, confirmedProfile([entry("personal", { full_name: "Applicant", location: "Polokwane, Limpopo" })]), now).status).toBe("potential");
+  });
+
+  it("does not mark a South African job location as proof of applicant eligibility", () => {
+    const listing = opportunity({ location: "Cape Town, Western Cape", south_africa_eligibility: "in_south_africa" });
+    expect(assessSouthAfricaEligibility(listing)).toBe("location_only");
+  });
+
+  it("includes only source-confirmed South African availability in the South Africa filter", () => {
+    expect(assessSouthAfricaEligibility(opportunity({ south_africa_eligibility: "open_to_south_africa" }))).toBe("open");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "Applicants from anywhere in the world may apply." }))).toBe("open");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "South African applicants are not eligible." }))).toBe("restricted");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "Remote role. No country eligibility is stated." }))).toBe("unverified");
+  });
+
+  it("keeps citizenship and work-authorisation conditions visible without assuming the applicant's status", () => {
+    const result = matchOpportunity(opportunity({ description: "Only US citizens with valid work authorisation may apply." }), confirmedProfile([]), now);
+    expect(result.status).toBe("potential");
+    expect(result.mandatory.some((item) => /US citizens/i.test(item.text) && item.met === null)).toBe(true);
+  });
+
+  it("defaults to verified South African opportunities while preserving an explicit all-listings choice", () => {
+    expect(cleanMatchFilters({}).southAfricaOnly).toBe(true);
+    expect(cleanMatchFilters({ southAfricaOnly: false }).southAfricaOnly).toBe(false);
+  });
+
+  it("builds country and province/city options from source locations without inventing listing matches", () => {
+    const listings = [
+      opportunity({ location: "Cape Town, Western Cape, South Africa", south_africa_eligibility: "in_south_africa" }),
+      opportunity({ location: "Remote – Canada", location_restrictions: ["Canada"] }),
+    ];
+    const facets = buildLocationFacets(listings);
+    expect(facets.countries).toContain("South Africa");
+    expect(facets.countries).toContain("Canada");
+    expect(facets.areas["South Africa"]).toContain("Western Cape");
+    expect(facets.areas["South Africa"]).toContain("Cape Town");
+    expect(matchesLocationFilters(listings[0]!, "South Africa", "Cape Town")).toBe(true);
+    expect(matchesLocationFilters(opportunity({ location: null }), "South Africa", "Cape Town")).toBe(false);
+  });
+
+  it("searches the source description, requirements, employer, category and original link together", () => {
+    const listing = opportunity({
+      provider_name: "Example Organisation", category: "bursary", description: "Software development placement",
+      application_requirements: "Transcript and proof of residence", source_url: "https://example.org/opportunity",
+    });
+    expect(matchesOpportunitySearch(listing, "bursary transcript example.org")).toBe(true);
+    expect(matchesOpportunitySearch(listing, "bursary mechanical engineering")).toBe(false);
   });
 
   it("keeps an opportunity with no clear mandatory requirements as a potential match", () => {
