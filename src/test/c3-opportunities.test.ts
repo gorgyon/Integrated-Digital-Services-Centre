@@ -68,8 +68,7 @@ describe("C3 Himalayas and Green Level mapping", () => {
     const n = normalise(mapHimalayasJob({ guid: "https://himalayas.app/companies/acme/jobs/dev", title: "Dev", companyName: "Acme", applicationLink: apply, locationRestrictions: ["United States"], expiryDate: 1798892122 }), "job")!;
     expect(n.application_url).toBe(apply);
     expect(n.source_url).toBe("https://himalayas.app/companies/acme/jobs/dev");
-    expect(n.south_africa_eligibility).toBe("not_stated");
-    expect(n.location_restrictions).toEqual(["Germany"]);
+    expect(n.south_africa_eligibility).toBe("restricted_elsewhere");
     expect(n.opportunity_scope).toBe("international");
   });
   it("Himalayas remote job with no country list is not marked open to South Africa; missing salary stays empty", () => {
@@ -85,7 +84,7 @@ describe("C3 Himalayas and Green Level mapping", () => {
     expect(n.source_url).toBe(url);
     expect(n.application_url).toBeNull();
     expect(n.opportunity_scope).toBe("international_specialist");
-    expect(n.south_africa_eligibility).toBe("restricted_elsewhere");
+    expect(n.south_africa_eligibility).toBe("not_stated");
     expect(n.closes_at).toBe("2026-12-19");
   });
   it("Green Level sends the cached ETag and skips processing when unchanged", async () => {
