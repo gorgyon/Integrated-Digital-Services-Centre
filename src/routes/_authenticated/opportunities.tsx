@@ -60,8 +60,7 @@ function OpportunitiesPage() {
   const [saving, setSaving] = useState<string | null>(null);
 
   function update(patch: Partial<Record<keyof MatchFilters, unknown>>) {
-    const next = cleanMatchFilters({ ...filters, ...patch, page: patch.page ?? 1 });
-    void navigate({ to: "/opportunities", search: next });
+    void navigate({ to: "/opportunities", search: (previous) => cleanMatchFilters({ ...previous, ...patch, page: patch.page ?? 1 }) });
   }
 
   async function toggleSaved(id: string, saved: boolean) {

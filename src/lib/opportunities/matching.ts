@@ -110,9 +110,16 @@ const SOUTH_AFRICA_PROVINCES = [
 ];
 const isGreenLevel = (opportunity: OpportunityLike) => /green\s*level/i.test(opportunity.attribution_name || "");
 const isSouthAfricaLabel = (value: string) => /^(?:south africa|south african|za)$/i.test(value.trim());
+const canonicalCountryLabel = (value: string) => {
+  const key = normal(value);
+  if (["united states", "united states of america", "usa", "us", "u s"].includes(key)) return "United States";
+  if (["united kingdom", "uk", "great britain", "gb"].includes(key)) return "United Kingdom";
+  if (isSouthAfricaLabel(value)) return "South Africa";
+  return clean(value);
+};
 const splitLocationTerms = (value: string) => value.split(/\s*(?:,|;|\||\/)\s*|\s+[–—-]\s+/)
   .map((item) => clean(item.replace(/\bonly\b/gi, ""))).filter(Boolean);
-const isNonPlaceLabel = (value: string) => /^(?:remote|hybrid|on[ -]?site|worldwide|anywhere|various|not stated|flexible)$/i.test(value.trim());
+const isNonPlaceLabel = (value: string) => /^(?:remote|hybrid|on[ -]?site|worldwide|anywhere|various|not stated|flexible|state of|province of|country of)$/i.test(value.trim());
 
 function exactPlaceMatch(haystack: string, needle: string) {
   const source = ` ${normal(haystack)} `;
@@ -121,10 +128,11 @@ function exactPlaceMatch(haystack: string, needle: string) {
 }
 
 function locationCountryLabels(opportunity: OpportunityLike) {
-  const labels = (opportunity.location_restrictions || []).flatMap(splitLocationTerms).filter((value) => !isNonPlaceLabel(value));
+  const labels = (opportunity.location_restrictions || []).flatMap(splitLocationTerms)
+    .filter((value) => !isNonPlaceLabel(value)).map(canonicalCountryLabel);
   if (opportunity.south_africa_eligibility === "in_south_africa") labels.push("South Africa");
   if (exactPlaceMatch(opportunity.location || "", "South Africa")) labels.push("South Africa");
-  return unique(labels.map((label) => isSouthAfricaLabel(label) ? "South Africa" : label));
+  return unique(labels);
 }
 
 /** Build selectable locations only from source-provided locations and restriction fields. */
@@ -143,7 +151,7 @@ export function buildLocationFacets(opportunities: OpportunityLike[]): LocationF
       const isSouthAfricanLocation = country === "South Africa" && opportunity.south_africa_eligibility === "in_south_africa";
       if (!sourceCountries.some((value) => normal(value) === normal(country)) && !appearsInLocation && !isSouthAfricanLocation) return;
       splitLocationTerms(opportunity.location || "").forEach((term) => {
-        if (isNonPlaceLabel(term) || isSouthAfricaLabel(term) || sourceCountries.some((value) => normal(value) === normal(term))) return;
+        if (isNonPlaceLabel(term) || isSouthAfricaLabel(term) || sourceCountries.some((value) => normal(value) === normal(canonicalCountryLabel(term)))) return;
         if (/^remote\b/i.test(term)) return;
         values.set(normal(term), term);
       });
@@ -166,16 +174,21 @@ export function assessSouthAfricaEligibility(opportunity: OpportunityLike): Sout
   const sourceText = [opportunity.eligibility_criteria, opportunity.application_requirements, opportunity.description].filter(Boolean).join(" ");
   const excludesSouthAfrica = /(?:south afric(?:a|an|ans?)).{0,100}(?:not eligible|ineligible|cannot apply|may not apply|not accepted|not considered|excluded|not available)|(?:excluding|except|not for)\s+(?:applicants? from\s+)?south africa\b/i.test(sourceText);
   if (excludesSouthAfrica) return "restricted";
-  const confirmsSouthAfrica = /(?:south africa|south african(?:s)?).{0,80}(?:eligible|accepted|allowed|may apply|can apply|welcome|open to|available to)|(?:eligible|accepted|allowed|welcome|open to|available to|may apply|can apply).{0,80}(?:south africa|south african(?:s)?)/i.test(sourceText);
-  const confirmsWorldwide = /\b(?:worldwide|anywhere in the world|all countries|any country|all nationalities|any nationality|from any country)\b/i.test(sourceText);
-  if (confirmsSouthAfrica || confirmsWorldwide) return "open";
-
   const greenLevelLocation = isGreenLevel(opportunity);
-  const restrictedCountries = opportunity.location_restrictions || [];
-  if (!greenLevelLocation && opportunity.south_africa_eligibility === "open_to_south_africa") return "open";
-  if (!greenLevelLocation && restrictedCountries.some((country) => isSouthAfricaLabel(country))) return "open";
+  const restrictedCountries = (opportunity.location_restrictions || []).flatMap(splitLocationTerms);
+  const confirmsSouthAfrica = /\bsouth african (?:citizens?|residents?|applicants?)\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply)\b|\b(?:citizens?|residents?|applicants?)\s+(?:from|based in|of) south africa\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply)\b|\b(?:open|available|accepting|welcomes?)\s+to\s+(?:south african (?:citizens?|residents?|applicants?)|applicants? from south africa)\b/i.test(sourceText);
+  const confirmsWorldwide = /\b(?:applicants?|candidates?)\s+(?:from anywhere in the world|worldwide)\s+(?:may|can)\s+apply\b|\b(?:open to|accepting|welcomes?|available to)\s+(?:applicants?|candidates?)\s+(?:worldwide|from any country|from anywhere in the world)\b|\b(?:apply|work remotely)\s+from any (?:country|where in the world)\b/i.test(sourceText);
+  const confirmsOpen = confirmsSouthAfrica || confirmsWorldwide;
+
+  if (!greenLevelLocation) {
+    const explicitlyOpen = opportunity.south_africa_eligibility === "open_to_south_africa"
+      || restrictedCountries.some((country) => isSouthAfricaLabel(country));
+    if (explicitlyOpen) return "open";
+    const structuredRestriction = restrictedCountries.length > 0 || opportunity.south_africa_eligibility === "restricted_elsewhere";
+    if (structuredRestriction) return confirmsOpen ? "unverified" : "restricted";
+  }
+  if (confirmsOpen) return "open";
   if (opportunity.south_africa_eligibility === "in_south_africa") return "location_only";
-  if (!greenLevelLocation && (restrictedCountries.length > 0 || opportunity.south_africa_eligibility === "restricted_elsewhere")) return "restricted";
   return "unverified";
 }
 

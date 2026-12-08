@@ -129,6 +129,8 @@ describe("C4 transparent vacancy matching", () => {
     expect(assessSouthAfricaEligibility(opportunity({ description: "Applicants from anywhere in the world may apply." }))).toBe("open");
     expect(assessSouthAfricaEligibility(opportunity({ description: "South African applicants are not eligible." }))).toBe("restricted");
     expect(assessSouthAfricaEligibility(opportunity({ description: "Remote role. No country eligibility is stated." }))).toBe("unverified");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "We provide testing in jurisdictions worldwide.", location_restrictions: ["United States"], south_africa_eligibility: "restricted_elsewhere" }))).toBe("restricted");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "Applicants worldwide may apply.", location_restrictions: ["United States"], south_africa_eligibility: "restricted_elsewhere" }))).toBe("unverified");
   });
 
   it("keeps citizenship and work-authorisation conditions visible without assuming the applicant's status", () => {
@@ -145,11 +147,14 @@ describe("C4 transparent vacancy matching", () => {
   it("builds country and province/city options from source locations without inventing listing matches", () => {
     const listings = [
       opportunity({ location: "Cape Town, Western Cape, South Africa", south_africa_eligibility: "in_south_africa" }),
-      opportunity({ location: "Remote – Canada", location_restrictions: ["Canada"] }),
+      opportunity({ location: "Remote – USA", location_restrictions: ["USA"] }),
+      opportunity({ location: "Remote – Palestine", location_restrictions: ["Palestine, State of"] }),
     ];
     const facets = buildLocationFacets(listings);
     expect(facets.countries).toContain("South Africa");
-    expect(facets.countries).toContain("Canada");
+    expect(facets.countries).toContain("United States");
+    expect(facets.countries).not.toContain("USA");
+    expect(facets.countries).not.toContain("State of");
     expect(facets.areas["South Africa"]).toContain("Western Cape");
     expect(facets.areas["South Africa"]).toContain("Cape Town");
     expect(matchesLocationFilters(listings[0]!, "South Africa", "Cape Town")).toBe(true);
