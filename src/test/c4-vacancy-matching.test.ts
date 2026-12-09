@@ -126,6 +126,8 @@ describe("C4 transparent vacancy matching", () => {
 
   it("includes only source-confirmed South African availability in the South Africa filter", () => {
     expect(assessSouthAfricaEligibility(opportunity({ south_africa_eligibility: "open_to_south_africa" }))).toBe("open");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "South African citizens only." }))).toBe("open");
+    expect(assessSouthAfricaEligibility(opportunity({ description: "Open to applicants of all nationalities." }))).toBe("open");
     expect(assessSouthAfricaEligibility(opportunity({ description: "Applicants from anywhere in the world may apply." }))).toBe("open");
     expect(assessSouthAfricaEligibility(opportunity({ description: "South African applicants are not eligible." }))).toBe("restricted");
     expect(assessSouthAfricaEligibility(opportunity({ description: "Remote role. No country eligibility is stated." }))).toBe("unverified");
@@ -137,6 +139,14 @@ describe("C4 transparent vacancy matching", () => {
     const result = matchOpportunity(opportunity({ description: "Only US citizens with valid work authorisation may apply." }), confirmedProfile([]), now);
     expect(result.status).toBe("potential");
     expect(result.mandatory.some((item) => /US citizens/i.test(item.text) && item.met === null)).toBe(true);
+  });
+
+  it("does not promote company background or responsibilities into vacancy requirements", () => {
+    const description = "About Us: Our systems must comply with strict standards. Responsibilities: The employee may be required to travel. Success Profile: Strong written communication. Requirements: Applicants must be a South African citizen. Preferred qualifications: Diploma in IT.";
+    const result = matchOpportunity(opportunity({ description }), confirmedProfile([]), now);
+    expect(result.mandatory.some((item) => /strict standards|employee may be required to travel/i.test(item.text))).toBe(false);
+    expect(result.mandatory.some((item) => /South African citizen/i.test(item.text))).toBe(true);
+    expect(result.preferred.some((item) => /Diploma in IT/i.test(item.text))).toBe(true);
   });
 
   it("defaults to verified South African opportunities while preserving an explicit all-listings choice", () => {

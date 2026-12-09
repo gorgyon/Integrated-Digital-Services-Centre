@@ -176,8 +176,8 @@ export function assessSouthAfricaEligibility(opportunity: OpportunityLike): Sout
   if (excludesSouthAfrica) return "restricted";
   const greenLevelLocation = isGreenLevel(opportunity);
   const restrictedCountries = (opportunity.location_restrictions || []).flatMap(splitLocationTerms);
-  const confirmsSouthAfrica = /\bsouth african (?:citizens?|residents?|applicants?)\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply)\b|\b(?:citizens?|residents?|applicants?)\s+(?:from|based in|of) south africa\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply)\b|\b(?:open|available|accepting|welcomes?)\s+to\s+(?:south african (?:citizens?|residents?|applicants?)|applicants? from south africa)\b/i.test(sourceText);
-  const confirmsWorldwide = /\b(?:applicants?|candidates?)\s+(?:from anywhere in the world|worldwide)\s+(?:may|can)\s+apply\b|\b(?:open to|accepting|welcomes?|available to)\s+(?:applicants?|candidates?)\s+(?:worldwide|from any country|from anywhere in the world)\b|\b(?:apply|work remotely)\s+from any (?:country|where in the world)\b/i.test(sourceText);
+  const confirmsSouthAfrica = /\bsouth african (?:citizens?|residents?|applicants?)\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply|only)\b|\b(?:citizens?|residents?|applicants?)\s+(?:from|based in|of) south africa\s+(?:are\s+)?(?:eligible|accepted|welcome|allowed|may apply|can apply)\b|\b(?:open|available|accepting|welcomes?)\s+to\s+(?:south african (?:citizens?|residents?|applicants?)|applicants? from south africa)\b|\b(?:must be|only)\s+(?:a\s+)?south african (?:citizen|resident)\b/i.test(sourceText);
+  const confirmsWorldwide = /\b(?:applicants?|candidates?)\s+(?:from anywhere in the world|worldwide)\s+(?:may|can)\s+apply\b|\b(?:open to|accepting|welcomes?|available to)\s+(?:applicants?|candidates?)\s+(?:worldwide|from any country|from anywhere in the world)\b|\b(?:open to|accepting|welcomes?)\s+(?:applicants? from )?all (?:countries|nationalities)\b|\bopen to applicants? of all nationalities\b|\bapplicants? of all nationalities\s+(?:may|can)\s+apply\b|\b(?:apply|work remotely)\s+from any (?:country|where in the world)\b/i.test(sourceText);
   const confirmsOpen = confirmsSouthAfrica || confirmsWorldwide;
 
   if (!greenLevelLocation) {
@@ -253,7 +253,7 @@ export function confirmedProfile(entries: CareerEntryLike[]): Profile {
   };
 }
 
-const MANDATORY_HEADING = /minimum requirements?|requirements?|qualifications?|what you(?:'|’)ll need|what we(?:'|’)re looking for|experience and skills|skills and experience|about you/i;
+const MANDATORY_HEADING = /minimum requirements?|requirements?|qualifications?|what you(?:'|’)ll need|what you(?:'|’)ll bring|what you need|what we(?:'|’)re looking for|experience and skills|skills and experience|essential criteria|candidate requirements?|success profile|about you/i;
 const PREFERRED_HEADING = /preferred(?: qualifications| requirements)?|nice to have|advantageous|desirable|bonus/i;
 const OTHER_HEADING = /responsibilities?|duties|key performance areas|what you(?:'|’)ll do|about (?:us|the role|the company)|role description|job description|benefits?|salary|how to apply|application process|about this job/i;
 
@@ -263,7 +263,7 @@ function splitCandidates(text: string): string[] {
 }
 
 function sectionRequirements(text: string): Requirement[] {
-  const heading = /(?:minimum requirements?|preferred(?: qualifications| requirements)?|requirements?|qualifications?|what you(?:'|’)ll need|what we(?:'|’)re looking for|experience and skills|skills and experience|about you|nice to have|advantageous|desirable|bonus|responsibilities?|duties|key performance areas|what you(?:'|’)ll do|about (?:us|the role|the company)|role description|job description|benefits?|salary|how to apply|application process|about this job)\s*[:\-–]?/gi;
+  const heading = /(?:minimum requirements?|preferred(?: qualifications| requirements)?|requirements?|qualifications?|what you(?:'|’)ll need|what you(?:'|’)ll bring|what you need|what we(?:'|’)re looking for|experience and skills|skills and experience|essential criteria|candidate requirements?|success profile|about you|nice to have|advantageous|desirable|bonus|responsibilities?|duties|key performance areas|what you(?:'|’)ll do|about (?:us|the role|the company)|role description|job description|benefits?|salary|how to apply|application process|about this job)\s*[:\-–]?/gi;
   const matches = [...text.matchAll(heading)];
   const output: Requirement[] = [];
   matches.forEach((match, index) => {
@@ -287,7 +287,8 @@ function extractRequirements(opportunity: OpportunityLike): Requirement[] {
   const description = opportunity.description || "";
   requirements.push(...sectionRequirements(description));
   for (const candidate of splitCandidates(description)) {
-    if (/\b(?:must|required|mandatory|essential|minimum of|applicants? should have|citizenship|citizen|resident|residency|work authori[sz]ation|right to work|visa)\b/i.test(candidate)) {
+    if (/\b(?:citizenship|citizen|resident|residency|work authori[sz]ation|right to work|visa)\b/i.test(candidate)
+      && /\b(?:must|required|mandatory|essential|only|eligible|authori[sz]ed|applicants? should have)\b/i.test(candidate)) {
       requirements.push({ text: candidate, preferred: PREFERRED_HEADING.test(candidate) });
     }
   }

@@ -175,8 +175,8 @@ function OpportunitiesPage() {
             <details className="rounded-lg border bg-muted/30 p-4">
               <summary className="cursor-pointer text-sm font-medium">Requirements and source wording</summary>
               <div className="mt-4 space-y-4">
-                {opportunity.match.mandatory.length ? <RequirementList title="Mandatory requirements identified" items={opportunity.match.mandatory} /> : <p className="text-sm text-muted-foreground">Mandatory requirements: Not stated in the advert text available to IDSC.</p>}
-                {opportunity.match.preferred.length ? <RequirementList title="Preferred or advantageous requirements — not used to reject" items={opportunity.match.preferred} /> : <p className="text-sm text-muted-foreground">Preferred requirements: Not stated in the advert text available to IDSC.</p>}
+                {opportunity.match.mandatory.length ? <RequirementList title="Mandatory requirements identified" items={opportunity.match.mandatory} /> : <p className="text-sm text-muted-foreground">Mandatory requirements: Not stated in the advert text available for matching.</p>}
+                {opportunity.match.preferred.length ? <RequirementList title="Preferred or advantageous requirements — not used to reject" items={opportunity.match.preferred} /> : <p className="text-sm text-muted-foreground">Preferred requirements: Not stated in the advert text available for matching.</p>}
                 <SourceTextBlock title="Eligibility criteria as supplied by the source" text={opportunity.eligibilityCriteria} />
                 <SourceTextBlock title="Application requirements and documents as supplied by the source" text={opportunity.applicationRequirements} />
                 <SourceTextBlock title="Full description as supplied by the source" text={opportunity.description} />
