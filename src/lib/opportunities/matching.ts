@@ -287,8 +287,10 @@ function extractRequirements(opportunity: OpportunityLike): Requirement[] {
   const description = opportunity.description || "";
   requirements.push(...sectionRequirements(description));
   for (const candidate of splitCandidates(description)) {
-    if (/\b(?:citizenship|citizen|resident|residency|work authori[sz]ation|right to work|visa)\b/i.test(candidate)
-      && /\b(?:must|required|mandatory|essential|only|eligible|authori[sz]ed|applicants? should have)\b/i.test(candidate)) {
+    const applicantRequirement = /\b(?:applicants?|candidates?)\b.{0,100}\b(?:must|required|need|should have|eligible|only)\b/i.test(candidate);
+    const eligibilityRequirement = /\b(?:citizenship|citizen|resident|residency|reside|work authori[sz]ation|right to work|visa|based|located|licen[cs]e)\b/i.test(candidate)
+      && /\b(?:must|required|mandatory|essential|only|eligible|authori[sz]ed)\b/i.test(candidate);
+    if (applicantRequirement || eligibilityRequirement) {
       requirements.push({ text: candidate, preferred: PREFERRED_HEADING.test(candidate) });
     }
   }

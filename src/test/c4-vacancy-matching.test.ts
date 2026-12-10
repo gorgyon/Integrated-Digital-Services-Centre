@@ -149,6 +149,12 @@ describe("C4 transparent vacancy matching", () => {
     expect(result.preferred.some((item) => /Diploma in IT/i.test(item.text))).toBe(true);
   });
 
+  it("keeps explicit residence and work-authorisation conditions visible", () => {
+    const description = "Applicants must reside in the United States and have valid work authorisation.";
+    const result = matchOpportunity(opportunity({ description }), confirmedProfile([]), now);
+    expect(result.mandatory.some((item) => item.text === description && item.met === null)).toBe(true);
+  });
+
   it("defaults to verified South African opportunities while preserving an explicit all-listings choice", () => {
     expect(cleanMatchFilters({}).southAfricaOnly).toBe(true);
     expect(cleanMatchFilters({ southAfricaOnly: false }).southAfricaOnly).toBe(false);
